@@ -121,6 +121,9 @@ header{display:flex;align-items:center;gap:14px;padding:18px 0;border-bottom:1px
 .pool h2{font-size:clamp(28px,4vw,40px);margin-bottom:8px}
 .pool p{color:var(--mute);margin:0 0 18px}
 .pool textarea{width:100%;min-height:150px;border-radius:14px;border:1px solid var(--line);background:var(--bg2);color:var(--ink);padding:14px;font:16px/1.5 "DM Sans",sans-serif;resize:vertical}
+.pool label{display:block;margin-bottom:6px}
+.pool select{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--line);background:var(--bg2);color:var(--ink);padding:0 12px;font:16px "DM Sans",sans-serif;margin-bottom:18px}
+.pool select:disabled{opacity:.5}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
 .chip{padding:6px 12px;border-radius:999px;background:var(--bg2);border:1px solid var(--line);font-size:14px}
 .row-btns{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -128,13 +131,14 @@ header{display:flex;align-items:center;gap:14px;padding:18px 0;border-bottom:1px
 </style>
 <section class="pool hide" id="poolView">
   <h2>My Mix</h2>
-  <p>List at least 5 artists. Each day, Grooveinator picks one of their studio albums for you. Friends who enter the same artists get the same daily album. Practice rounds don't count toward your stats.</p>
+  <p>List one or more artists. Grooveinator pulls one of their studio albums at random, or you can pick a specific album. My Mix rounds are for practice and don't count toward your stats.</p>
   <label for="poolInput" class="note">One artist per line, or separate them with commas</label>
   <textarea id="poolInput" placeholder="Phoebe Bridgers&#10;Kendrick Lamar&#10;Fleetwood Mac&#10;Daft Punk&#10;SZA"></textarea>
   <div class="chips" id="poolChips"></div>
+  <label for="poolAlbum" class="note">Album (optional)</label>
+  <select id="poolAlbum"><option value="">Any album from these artists</option></select>
   <div class="row-btns">
-    <button class="btn pri" id="poolDaily">Play today's mix</button>
-    <button class="btn" id="poolPractice">Practice round</button>
+    <button class="btn pri" id="poolPlay">Play</button>
     <button class="btn" id="poolCopy">Copy artist list</button>
     <span class="note" id="poolMsg"></span>
   </div>
@@ -275,7 +279,7 @@ function jsonp(path){return new Promise((res,rej)=>{const cb='tlcb'+Math.random(
 function rank(c,want){const n=c.collectionName;if(c.collectionType&&c.collectionType!=='Album')return 99;if(/\s-\sSingle$/i.test(n))return 99;if(c.trackCount<MIN_T||c.trackCount>MAX_T)return 99;const base=n.replace(/\s*[\(\[].*?[\)\]]\s*/g,' ').replace(/\s+-\s+EP$/i,'');const extra=n.slice(base.trim().length);if(BAD.test(n)&&!(want&&BAD.test(want)))return 99;if(want){const w=norm(want),b=norm(base),f=norm(n);if(!(b===w||f===w||f.includes(w)))return 99;if(f===w||b===w&&!/[\(\[]/.test(n))return 0}else if(!/[\(\[]/.test(n))return 0;if(!extra.trim())return .5;if(EDITION.test(extra))return 2;if(REMASTER.test(extra))return 1;return 1.5}
 async function loadTracks(c){const d=await jsonp('lookup?id='+c.collectionId+'&entity=song&limit=200');const t=d.results.filter(x=>x.wrapperType==='track'&&x.kind==='song').sort((a,b)=>(a.discNumber-b.discNumber)||(a.trackNumber-b.trackNumber));if(t.length<MIN_T)throw new Error('short');return{id:c.collectionId,title:cleanName(c.collectionName),artist:c.artistName,year:(c.releaseDate||'').slice(0,4),cover:(c.artworkUrl100||'').replace('100x100bb','600x600bb'),link:c.collectionViewUrl,tracks:t.map(x=>({id:String(x.trackId),name:x.trackName,ms:x.trackTimeMillis||0}))}}
 async function findAlbum(ar,al){const d=await jsonp('search?term='+encodeURIComponent(ar+' '+al)+'&entity=album&limit=40');const A=norm(ar);const c=d.results.filter(x=>{const a=norm(x.artistName);return a===A||a.includes(A)||A.includes(a)}).map(x=>({x,r:rank(x,al)})).filter(o=>o.r<99).sort((p,q)=>p.r-q.r||p.x.trackCount-q.x.trackCount);if(!c.length)throw new Error('nomatch');return loadTracks(c[0].x)}
-async function artistAlbums(ar){const d=await jsonp('search?term='+encodeURIComponent(ar)+'&entity=album&attribute=artistTerm&limit=60');const A=norm(ar),seen=new Set(),out=[];for(const x of d.results){if(norm(x.artistName)!==A)continue;const r=rank(x,null);if(r>=2)continue;const b=norm(x.collectionName.replace(/\s*[\(\[].*?[\)\]]\s*/g,' ').replace(/\s+-\s+EP$/i,''));if(seen.has(b))continue;seen.add(b);out.push(x)}return out.slice(0,8)}
+async function artistAlbums(ar,n=8){const d=await jsonp('search?term='+encodeURIComponent(ar)+'&entity=album&attribute=artistTerm&limit=60');const A=norm(ar),seen=new Set(),out=[];for(const x of d.results){if(norm(x.artistName)!==A)continue;const r=rank(x,null);if(r>=2)continue;const b=norm(x.collectionName.replace(/\s*[\(\[].*?[\)\]]\s*/g,' ').replace(/\s+-\s+EP$/i,''));if(seen.has(b))continue;seen.add(b);out.push(x)}return out.slice(0,n)}
 async function genreAlbum(g){const order=shuffle(g.list.map((_,i)=>i),rng('cycle:'+g.k)),L=order.length;for(let k=0;k<6;k++){const it=g.list[order[(PUZ-1+k*7)%L]];try{return await findAlbum(it.ar,it.al)}catch(e){if(e.message==='timeout'||e.message==='network')throw e}}throw new Error('none')}
 async function poolAlbum(pool,seed,random){const r=random?Math.random:rng(seed),arts=shuffle(pool.slice().sort(),r);for(const ar of arts.slice(0,6)){try{const list=await artistAlbums(ar);if(!list.length)continue;const pick=list[Math.floor(r()*list.length)];return await loadTracks(pick)}catch(e){if(e.message==='timeout'||e.message==='network')throw e}}throw new Error('none')}
 
@@ -302,18 +306,23 @@ function fly(f){if(RM)return;const c=$('#cover'),t=c.getBoundingClientRect(),m=n
  A(c,[{opacity:0,transform:'scale(.92)'},{opacity:1,transform:'none'}],{duration:420,delay:560,easing:EASE,fill:'backwards'});
  a.finished.then(()=>el.animate([{opacity:1},{opacity:0}],{duration:300,fill:'forwards'}).finished).catch(()=>{}).then(()=>el.remove())}
 let timer=null,sortable=null,current=null;
-function renderHome(){resetTint();clearInterval(timer);const h=store.get('history',[]);$('#crates').innerHTML=GENRES.map(g=>{const r=store.get(`res:${TODAY}:${g.k}`,null);return`<button class="crate" data-k="${g.k}" style="--gh:${g.h}"><span class="disc"></span><h3>${esc(g.n)}</h3><span class="st">${r?`Today <b>${r.score}</b>`:'Play today'}</span></button>`}).join('')+`<button class="crate mix" data-k="mix"><span class="disc"></span><h3>My Mix</h3><span class="st">${store.get('pool',[]).length?store.get('pool',[]).length+' artists':'Build your own'}</span></button>`;show('#home').then(ok=>{if(ok&&!document.body.classList.contains('pre'))staggerHome()})}
+function renderHome(){resetTint();clearInterval(timer);const h=store.get('history',[]);$('#crates').innerHTML=GENRES.map(g=>{const r=store.get(`res:${TODAY}:${g.k}`,null);return`<button class="crate" data-k="${g.k}" style="--gh:${g.h}"><span class="disc"></span><h3>${esc(g.n)}</h3><span class="st">${r?`Today <b>${r.score}</b>`:'Play today'}</span></button>`}).join('')+`<button class="crate mix" data-k="mix"><span class="disc"></span><h3>My Mix</h3><span class="st">${(n=>n?n+' artist'+(n===1?'':'s'):'Build your own')(store.get('pool',[]).length)}</span></button>`;show('#home').then(ok=>{if(ok&&!document.body.classList.contains('pre'))staggerHome()})}
 $('#crates').addEventListener('click',e=>{const b=e.target.closest('.crate');if(!b)return;if(b.dataset.k==='mix')return openPool();const g=GENRES.find(x=>x.k===b.dataset.k);startGame({key:g.k,label:g.n,hue:g.h,from:{rect:b.querySelector('.disc').getBoundingClientRect(),hue:g.h},get:()=>genreAlbum(g)})});
 $('#homeBtn').addEventListener('click',renderHome);
 
 /* pool */
 const parsePool=t=>{const seen=new Set();return t.split(/[\n,]+/).map(s=>s.trim()).filter(s=>{const n=norm(s);if(!n||seen.has(n))return false;seen.add(n);return true})};
-function poolKey(p){return'mix-'+hash(p.map(norm).sort().join('|')).toString(36)}
-function syncPool(){const p=parsePool($('#poolInput').value);store.set('pool',p);$('#poolChips').innerHTML=p.map(a=>`<span class="chip">${esc(a)}</span>`).join('');const ok=p.length>=5;$('#poolDaily').disabled=$('#poolPractice').disabled=!ok;const played=ok&&store.get(`res:${TODAY}:${poolKey(p)}`,null);$('#poolDaily').textContent=played?`Today's mix: ${played.score}`:"Play today's mix";$('#poolMsg').textContent=ok?'':`Add ${5-p.length} more artist${5-p.length===1?'':'s'}`;return p}
+/* album picker: studio albums for each listed artist, fetched once per artist */
+const albCache=new Map();let albMap=new Map(),albTimer=0,albReq=0;
+async function fillAlbums(p){const sel=$('#poolAlbum'),id=++albReq;
+ const groups=await Promise.all(p.map(async ar=>{const n=norm(ar);if(!albCache.has(n))albCache.set(n,artistAlbums(ar,40).catch(()=>{albCache.delete(n);return[]}));return[ar,(await albCache.get(n)).filter(x=>x.trackCount>=MIN_T).sort((a,b)=>(a.releaseDate||'').localeCompare(b.releaseDate||''))]}));
+ if(id!==albReq)return;const keep=sel.value,m=new Map();
+ sel.innerHTML='<option value="">Any album from these artists</option>'+groups.filter(g=>g[1].length).map(([ar,l])=>`<optgroup label="${esc(ar)}">${l.map(x=>{m.set(String(x.collectionId),x);return`<option value="${x.collectionId}">${esc(cleanName(x.collectionName))}${x.releaseDate?' ('+x.releaseDate.slice(0,4)+')':''}</option>`}).join('')}</optgroup>`).join('');
+ albMap=m;sel.value=m.has(keep)?keep:''}
+function syncPool(){const p=parsePool($('#poolInput').value);store.set('pool',p);$('#poolChips').innerHTML=p.map(a=>`<span class="chip">${esc(a)}</span>`).join('');const ok=p.length>=1;$('#poolPlay').disabled=$('#poolAlbum').disabled=!ok;$('#poolMsg').textContent=ok?'':'Add at least one artist';clearTimeout(albTimer);albTimer=setTimeout(()=>fillAlbums(p),500);return p}
 function openPool(){resetTint();$('#poolInput').value=store.get('pool',[]).join('\n');syncPool();show('#poolView')}
 $('#poolInput').addEventListener('input',syncPool);
-$('#poolDaily').addEventListener('click',()=>{const p=syncPool();const k=poolKey(p);startGame({key:k,label:'My Mix',hue:null,get:()=>poolAlbum(p,TODAY+':'+k,false)})});
-$('#poolPractice').addEventListener('click',()=>{const p=syncPool();startGame({key:'practice',label:'Practice',hue:null,practice:true,get:()=>poolAlbum(p,'',true)})});
+$('#poolPlay').addEventListener('click',()=>{const p=syncPool(),x=albMap.get($('#poolAlbum').value);startGame({key:'practice',label:'My Mix',hue:null,practice:true,get:x?()=>loadTracks(x):()=>poolAlbum(p,'',true)})});
 $('#poolCopy').addEventListener('click',()=>copy(syncPool().join(', '),$('#poolCopy'),'Copy artist list'));
 function copy(text,btn,label){const ok=()=>{btn.textContent='Copied';setTimeout(()=>btn.textContent=label,1600)};try{navigator.clipboard.writeText(text).then(ok,fallback)}catch(e){fallback()}function fallback(){const t=document.createElement('textarea');t.value=text;document.body.appendChild(t);t.select();try{document.execCommand('copy');ok()}catch(e){btn.textContent='Copy failed'}t.remove()}}
 
@@ -352,9 +361,9 @@ function showResult(alb,guess){const g=grade(guess,alb.tracks),n=alb.tracks.leng
  if(current.practice)$('#again').onclick=()=>startGame(current);else{clearInterval(timer);const tick=()=>{const el=$('#cd');if(!el)return clearInterval(timer);const now=new Date(),mid=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1),s=Math.max(0,Math.floor((mid-now)/1000));el.textContent=pad(Math.floor(s/3600))+':'+pad(Math.floor(s/60)%60)+':'+pad(s%60);if(s===0)location.reload()};tick();timer=setInterval(tick,1000)}}
 
 /* stats */
-const groups=[{k:'all',n:'All daily puzzles'},...GENRES.map(g=>({k:g.k,n:g.n})),{k:'mix',n:'My Mix'}];
+const groups=[{k:'all',n:'All daily puzzles'},...GENRES.map(g=>({k:g.k,n:g.n}))];
 $('#stSel').innerHTML=groups.map(g=>`<option value="${g.k}">${esc(g.n)}</option>`).join('');
-function renderStats(){const k=$('#stSel').value,h=store.get('history',[]).filter(x=>k==='all'||x.g===k);const days=h.map(x=>x.d),st=k==='all'?streaks(days):streaks(days);const avg=h.length?Math.round(h.reduce((a,x)=>a+x.s,0)/h.length):0;
+function renderStats(){const k=$('#stSel').value,h=store.get('history',[]).filter(x=>x.g!=='mix'&&(k==='all'||x.g===k));const days=h.map(x=>x.d),st=k==='all'?streaks(days):streaks(days);const avg=h.length?Math.round(h.reduce((a,x)=>a+x.s,0)/h.length):0;
  $('#stKpis').innerHTML=[[h.length,'Played'],[avg,'Average'],[st.cur,'Current streak'],[st.mx,'Best streak']].map(([v,l])=>`<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('');
  const b=Array(10).fill(0);h.forEach(x=>b[Math.min(9,Math.floor(x.s/10))]++);const mx=Math.max(1,...b),todayS=h.filter(x=>x.d===TODAY).map(x=>Math.min(9,Math.floor(x.s/10)));
  $('#stDist').innerHTML=b.map((c,i)=>`<div class="bar${todayS.includes(i)?' hl':''}"><span>${i===9?'90–100':i*10+'–'+(i*10+9)}</span><div style="width:${Math.max(6,c/mx*100)}%">${c}</div></div>`).reverse().join('');
