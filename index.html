@@ -122,8 +122,19 @@ header{display:flex;align-items:center;gap:14px;padding:18px 0;border-bottom:1px
 .pool p{color:var(--mute);margin:0 0 18px}
 .pool textarea{width:100%;min-height:150px;border-radius:14px;border:1px solid var(--line);background:var(--bg2);color:var(--ink);padding:14px;font:16px/1.5 "DM Sans",sans-serif;resize:vertical}
 .pool label{display:block;margin-bottom:6px}
-.pool select{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--line);background:var(--bg2);color:var(--ink);padding:0 12px;font:16px "DM Sans",sans-serif;margin-bottom:18px}
-.pool select:disabled{opacity:.5}
+.pool input[type=search]{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--line);background:var(--bg2);color:var(--ink);padding:0 14px;font:16px "DM Sans",sans-serif;margin-bottom:10px}
+.ares{display:grid;gap:6px;max-height:360px;overflow:auto;margin-bottom:18px}
+.ares:empty{display:none}
+.ares h4{font:500 13px "DM Sans",sans-serif;color:var(--mute);margin:6px 2px 0}
+.aopt{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:6px;color:var(--ink);font:inherit;cursor:pointer}
+.aopt:hover,.aopt:focus-visible{border-color:var(--acc)}
+.aopt img{width:48px;height:48px;border-radius:6px;flex:none;background:#000;object-fit:cover}
+.aopt .t{flex:1;min-width:0}
+.aopt b{display:block;font-weight:600;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aopt small{font-size:13px;color:var(--mute)}
+.apick{margin-bottom:18px}
+.apick .aopt{border-color:var(--acc);cursor:default}
+.apick button{flex:none;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:none;color:var(--ink);cursor:pointer}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
 .chip{padding:6px 12px;border-radius:999px;background:var(--bg2);border:1px solid var(--line);font-size:14px}
 .row-btns{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -135,8 +146,10 @@ header{display:flex;align-items:center;gap:14px;padding:18px 0;border-bottom:1px
   <label for="poolInput" class="note">One artist per line, or separate them with commas</label>
   <textarea id="poolInput" placeholder="Phoebe Bridgers&#10;Kendrick Lamar&#10;Fleetwood Mac&#10;Daft Punk&#10;SZA"></textarea>
   <div class="chips" id="poolChips"></div>
-  <label for="poolAlbum" class="note">Album (optional)</label>
-  <select id="poolAlbum"><option value="">Any album from these artists</option></select>
+  <label for="albumQ" class="note">Or pick a specific album (optional)</label>
+  <input id="albumQ" type="search" placeholder="Search any album or artist" autocomplete="off" spellcheck="false">
+  <div class="apick hide" id="albumPick"></div>
+  <div class="ares" id="albumRes"></div>
   <div class="row-btns">
     <button class="btn pri" id="poolPlay">Play</button>
     <button class="btn" id="poolCopy">Copy artist list</button>
@@ -276,12 +289,12 @@ $('#todayLbl').textContent=new Date().toLocaleDateString(undefined,{weekday:'sho
 
 /* ---------- Apple catalog (iTunes Search API via JSONP) ---------- */
 function jsonp(path){return new Promise((res,rej)=>{const cb='tlcb'+Math.random().toString(36).slice(2),s=document.createElement('script');let done=false;const fin=()=>{done=true;clearTimeout(t);delete window[cb];s.remove()};const t=setTimeout(()=>{fin();rej(new Error('timeout'))},12000);window[cb]=d=>{if(done)return;fin();res(d)};s.onerror=()=>{fin();rej(new Error('network'))};s.src='https://itunes.apple.com/'+path+(path.includes('?')?'&':'?')+'country=US&callback='+cb;document.head.appendChild(s)})}
-function rank(c,want){const n=c.collectionName;if(c.collectionType&&c.collectionType!=='Album')return 99;if(/\s-\sSingle$/i.test(n))return 99;if(c.trackCount<MIN_T||c.trackCount>MAX_T)return 99;const base=n.replace(/\s*[\(\[].*?[\)\]]\s*/g,' ').replace(/\s+-\s+EP$/i,'');const extra=n.slice(base.trim().length);if(BAD.test(n)&&!(want&&BAD.test(want)))return 99;if(want){const w=norm(want),b=norm(base),f=norm(n);if(!(b===w||f===w||f.includes(w)))return 99;if(f===w||b===w&&!/[\(\[]/.test(n))return 0}else if(!/[\(\[]/.test(n))return 0;if(!extra.trim())return .5;if(EDITION.test(extra))return 2;if(REMASTER.test(extra))return 1;return 1.5}
+function rank(c,want,max=MAX_T){const n=c.collectionName;if(c.collectionType&&c.collectionType!=='Album')return 99;if(/\s-\sSingle$/i.test(n))return 99;if(c.trackCount<MIN_T||c.trackCount>max)return 99;const base=n.replace(/\s*[\(\[].*?[\)\]]\s*/g,' ').replace(/\s+-\s+EP$/i,'');const extra=n.slice(base.trim().length);if(BAD.test(n)&&!(want&&BAD.test(want)))return 99;if(want){const w=norm(want),b=norm(base),f=norm(n);if(!(b===w||f===w||f.includes(w)))return 99;if(f===w||b===w&&!/[\(\[]/.test(n))return 0}else if(!/[\(\[]/.test(n))return 0;if(!extra.trim())return .5;if(EDITION.test(extra))return 2;if(REMASTER.test(extra))return 1;return 1.5}
 async function loadTracks(c){const d=await jsonp('lookup?id='+c.collectionId+'&entity=song&limit=200');const t=d.results.filter(x=>x.wrapperType==='track'&&x.kind==='song').sort((a,b)=>(a.discNumber-b.discNumber)||(a.trackNumber-b.trackNumber));if(t.length<MIN_T)throw new Error('short');return{id:c.collectionId,title:cleanName(c.collectionName),artist:c.artistName,year:(c.releaseDate||'').slice(0,4),cover:(c.artworkUrl100||'').replace('100x100bb','600x600bb'),link:c.collectionViewUrl,tracks:t.map(x=>({id:String(x.trackId),name:x.trackName,ms:x.trackTimeMillis||0}))}}
 async function findAlbum(ar,al){const d=await jsonp('search?term='+encodeURIComponent(ar+' '+al)+'&entity=album&limit=40');const A=norm(ar);const c=d.results.filter(x=>{const a=norm(x.artistName);return a===A||a.includes(A)||A.includes(a)}).map(x=>({x,r:rank(x,al)})).filter(o=>o.r<99).sort((p,q)=>p.r-q.r||p.x.trackCount-q.x.trackCount);if(!c.length)throw new Error('nomatch');return loadTracks(c[0].x)}
-async function artistAlbums(ar,n=8){const d=await jsonp('search?term='+encodeURIComponent(ar)+'&entity=album&attribute=artistTerm&limit=60');const A=norm(ar),seen=new Set(),out=[];for(const x of d.results){if(norm(x.artistName)!==A)continue;const r=rank(x,null);if(r>=2)continue;const b=norm(x.collectionName.replace(/\s*[\(\[].*?[\)\]]\s*/g,' ').replace(/\s+-\s+EP$/i,''));if(seen.has(b))continue;seen.add(b);out.push(x)}return out.slice(0,n)}
+async function artistAlbums(ar,n=8,max=MAX_T){const d=await jsonp('search?term='+encodeURIComponent(ar)+'&entity=album&attribute=artistTerm&limit=60');const A=norm(ar),seen=new Set(),out=[];for(const x of d.results){if(norm(x.artistName)!==A)continue;const r=rank(x,null,max);if(r>=2)continue;const b=norm(x.collectionName.replace(/\s*[\(\[].*?[\)\]]\s*/g,' ').replace(/\s+-\s+EP$/i,''));if(seen.has(b))continue;seen.add(b);out.push(x)}return out.slice(0,n)}
 async function genreAlbum(g){const order=shuffle(g.list.map((_,i)=>i),rng('cycle:'+g.k)),L=order.length;for(let k=0;k<6;k++){const it=g.list[order[(PUZ-1+k*7)%L]];try{return await findAlbum(it.ar,it.al)}catch(e){if(e.message==='timeout'||e.message==='network')throw e}}throw new Error('none')}
-async function poolAlbum(pool,seed,random){const r=random?Math.random:rng(seed),arts=shuffle(pool.slice().sort(),r);for(const ar of arts.slice(0,6)){try{const list=await artistAlbums(ar);if(!list.length)continue;const pick=list[Math.floor(r()*list.length)];return await loadTracks(pick)}catch(e){if(e.message==='timeout'||e.message==='network')throw e}}throw new Error('none')}
+async function poolAlbum(pool,seed,random){const r=random?Math.random:rng(seed),arts=shuffle(pool.slice().sort(),r);for(const ar of arts.slice(0,6)){try{const list=await artistAlbums(ar,8,Infinity);if(!list.length)continue;const pick=list[Math.floor(r()*list.length)];return await loadTracks(pick)}catch(e){if(e.message==='timeout'||e.message==='network')throw e}}throw new Error('none')}
 
 /* ---------- album colours ---------- */
 function tint(h,s){const r=document.documentElement.style;r.setProperty('--h',Math.round(h));const sat=Math.max(15,Math.min(85,s));r.setProperty('--acc',`hsl(${Math.round(h)} ${sat}% 64%)`);r.setProperty('--bg',`hsl(${Math.round(h)} ${Math.min(sat,45)*.7}% 8%)`);r.setProperty('--bg2',`hsl(${Math.round(h)} ${Math.min(sat,45)*.6}% 13%)`);r.setProperty('--line',`hsl(${Math.round(h)} ${Math.min(sat,45)*.5}% 22%)`)}
@@ -312,17 +325,25 @@ $('#homeBtn').addEventListener('click',renderHome);
 
 /* pool */
 const parsePool=t=>{const seen=new Set();return t.split(/[\n,]+/).map(s=>s.trim()).filter(s=>{const n=norm(s);if(!n||seen.has(n))return false;seen.add(n);return true})};
-/* album picker: studio albums for each listed artist, fetched once per artist */
-const albCache=new Map();let albMap=new Map(),albTimer=0,albReq=0;
-async function fillAlbums(p){const sel=$('#poolAlbum'),id=++albReq;
- const groups=await Promise.all(p.map(async ar=>{const n=norm(ar);if(!albCache.has(n))albCache.set(n,artistAlbums(ar,40).catch(()=>{albCache.delete(n);return[]}));return[ar,(await albCache.get(n)).filter(x=>x.trackCount>=MIN_T).sort((a,b)=>(a.releaseDate||'').localeCompare(b.releaseDate||''))]}));
- if(id!==albReq)return;const keep=sel.value,m=new Map();
- sel.innerHTML='<option value="">Any album from these artists</option>'+groups.filter(g=>g[1].length).map(([ar,l])=>`<optgroup label="${esc(ar)}">${l.map(x=>{m.set(String(x.collectionId),x);return`<option value="${x.collectionId}">${esc(cleanName(x.collectionName))}${x.releaseDate?' ('+x.releaseDate.slice(0,4)+')':''}</option>`}).join('')}</optgroup>`).join('');
- albMap=m;sel.value=m.has(keep)?keep:''}
-function syncPool(){const p=parsePool($('#poolInput').value);store.set('pool',p);$('#poolChips').innerHTML=p.map(a=>`<span class="chip">${esc(a)}</span>`).join('');const ok=p.length>=1;$('#poolPlay').disabled=$('#poolAlbum').disabled=!ok;$('#poolMsg').textContent=ok?'':'Add at least one artist';clearTimeout(albTimer);albTimer=setTimeout(()=>fillAlbums(p),500);return p}
+/* album search: any album in the catalog; with no query, suggest albums by the listed artists. My Mix has no track cap. */
+const albCache=new Map();let albMap=new Map(),albPick=null,albTimer=0,albReq=0;
+const okAlb=x=>(!x.collectionType||x.collectionType==='Album')&&!/\s-\sSingle$/i.test(x.collectionName)&&x.trackCount>=MIN_T;
+const albRow=x=>`<img src="${esc(x.artworkUrl100||'')}" alt="" loading="lazy"><span class="t"><b>${esc(cleanName(x.collectionName))}</b><small>${esc(x.artistName)}${x.releaseDate?' · '+x.releaseDate.slice(0,4):''} · ${x.trackCount} tracks</small></span>`;
+async function fillAlbums(){const q=$('#albumQ').value.trim(),p=parsePool($('#poolInput').value),id=++albReq,box=$('#albumRes');let groups;
+ if(!q&&albPick){box.innerHTML='';return}
+ try{if(q){const d=await jsonp('search?term='+encodeURIComponent(q)+'&entity=album&limit=40');groups=[['',d.results.filter(okAlb)]]}
+  else groups=await Promise.all(p.map(async ar=>{const n=norm(ar);if(!albCache.has(n))albCache.set(n,artistAlbums(ar,40,Infinity).catch(()=>{albCache.delete(n);return[]}));return['From '+ar,(await albCache.get(n)).slice().sort((a,b)=>(a.releaseDate||'').localeCompare(b.releaseDate||''))]}))}
+ catch(e){if(id===albReq)box.innerHTML="<h4>Couldn't reach Apple's music catalog. Try again.</h4>";return}
+ if(id!==albReq)return;const m=new Map();
+ box.innerHTML=groups.filter(g=>g[1].length).map(([h,l])=>(h?`<h4>${esc(h)}</h4>`:'')+l.map(x=>{m.set(String(x.collectionId),x);return`<button type="button" class="aopt" data-id="${x.collectionId}">${albRow(x)}</button>`}).join('')).join('')||(q?'<h4>No albums found.</h4>':'');
+ albMap=m}
+function setPick(x){albPick=x||null;const el=$('#albumPick');el.classList.toggle('hide',!albPick);el.innerHTML=albPick?`<div class="aopt">${albRow(albPick)}<button type="button" id="albumClear" aria-label="Clear album choice">✕</button></div>`:'';if(albPick){$('#albumQ').value='';$('#albumClear').onclick=()=>{setPick(null);$('#albumQ').focus()}}syncPool()}
+function syncPool(){const p=parsePool($('#poolInput').value);store.set('pool',p);$('#poolChips').innerHTML=p.map(a=>`<span class="chip">${esc(a)}</span>`).join('');const ok=p.length>=1||!!albPick;$('#poolPlay').disabled=!ok;$('#poolMsg').textContent=ok?'':'Add an artist or pick an album';clearTimeout(albTimer);albTimer=setTimeout(fillAlbums,400);return p}
 function openPool(){resetTint();$('#poolInput').value=store.get('pool',[]).join('\n');syncPool();show('#poolView')}
 $('#poolInput').addEventListener('input',syncPool);
-$('#poolPlay').addEventListener('click',()=>{const p=syncPool(),x=albMap.get($('#poolAlbum').value);startGame({key:'practice',label:'My Mix',hue:null,practice:true,get:x?()=>loadTracks(x):()=>poolAlbum(p,'',true)})});
+$('#albumQ').addEventListener('input',()=>{clearTimeout(albTimer);albTimer=setTimeout(fillAlbums,350)});
+$('#albumRes').addEventListener('click',e=>{const b=e.target.closest('.aopt');if(b&&albMap.has(b.dataset.id))setPick(albMap.get(b.dataset.id))});
+$('#poolPlay').addEventListener('click',()=>{const p=syncPool(),x=albPick;startGame({key:'practice',label:'My Mix',hue:null,practice:true,get:x?()=>loadTracks(x):()=>poolAlbum(p,'',true)})});
 $('#poolCopy').addEventListener('click',()=>copy(syncPool().join(', '),$('#poolCopy'),'Copy artist list'));
 function copy(text,btn,label){const ok=()=>{btn.textContent='Copied';setTimeout(()=>btn.textContent=label,1600)};try{navigator.clipboard.writeText(text).then(ok,fallback)}catch(e){fallback()}function fallback(){const t=document.createElement('textarea');t.value=text;document.body.appendChild(t);t.select();try{document.execCommand('copy');ok()}catch(e){btn.textContent='Copy failed'}t.remove()}}
 
