@@ -360,9 +360,17 @@ const parsePool=t=>{const seen=new Set();return t.split(/[\n,]+/).map(s=>s.trim(
 const albCache=new Map();let albMap=new Map(),albPick=null,albTimer=0,albReq=0;
 const okAlb=x=>(!x.collectionType||x.collectionType==='Album')&&!/\s-\sSingle$/i.test(x.collectionName)&&x.trackCount>=MIN_T;
 const albRow=x=>`<img src="${esc(x.artworkUrl100||'')}" alt="" loading="lazy"><span class="t"><b>${esc(cleanName(x.collectionName))}</b><small>${esc(x.artistName)}${x.releaseDate?' · '+x.releaseDate.slice(0,4):''} · ${x.trackCount} tracks</small></span>`;
+// Apple's album index misses many albums (e.g. "Circles" by Mac Miller), so songs are searched too and their albums merged in.
+async function searchAlbums(q){const t=encodeURIComponent(q),[a,s]=await Promise.all([jsonp('search?term='+t+'&entity=album&limit=40'),jsonp('search?term='+t+'&entity=song&limit=200').catch(()=>({results:[]}))]);
+ const seen=new Set(),out=[],add=x=>{if(!x.collectionId||seen.has(x.collectionId)||!okAlb(x))return;seen.add(x.collectionId);out.push(x)};
+ const A=new Map(a.results.map(x=>[x.collectionId,x]));
+ for(const x of s.results)add(A.get(x.collectionId)||{collectionId:x.collectionId,collectionName:x.collectionName,artistName:x.collectionArtistName||x.artistName,artworkUrl100:x.artworkUrl100,trackCount:x.trackCount,releaseDate:x.releaseDate});
+ for(const x of a.results)add(x);
+ const W=norm(q).split(' ').filter(Boolean),sc=x=>{const n=norm(x.collectionName+' '+x.artistName),c=norm(x.collectionName);return W.filter(w=>n.includes(w)).length*2+(W.some(w=>c.includes(w))?1:0)};
+ return out.map((x,i)=>({x,i,s:sc(x)})).sort((p,r)=>r.s-p.s||p.i-r.i).map(o=>o.x).slice(0,40)}
 async function fillAlbums(){const q=$('#albumQ').value.trim(),p=parsePool($('#poolInput').value),id=++albReq,box=$('#albumRes');let groups;
  if(!q&&albPick){box.innerHTML='';return}
- try{if(q){const d=await jsonp('search?term='+encodeURIComponent(q)+'&entity=album&limit=40');groups=[['',d.results.filter(okAlb)]]}
+ try{if(q){groups=[['',await searchAlbums(q)]]}
   else groups=await Promise.all(p.map(async ar=>{const n=norm(ar);if(!albCache.has(n))albCache.set(n,artistAlbums(ar,40,Infinity).catch(()=>{albCache.delete(n);return[]}));return['From '+ar,(await albCache.get(n)).slice().sort((a,b)=>(a.releaseDate||'').localeCompare(b.releaseDate||''))]}))}
  catch(e){if(id===albReq)box.innerHTML="<h4>Couldn't reach Apple's music catalog. Try again.</h4>";return}
  if(id!==albReq)return;const m=new Map();
